@@ -883,6 +883,9 @@ pub struct Segment {
     /// times, by the line's time spread over its words).
     #[serde(default)]
     pub words: Vec<Word>,
+    /// Who said it, numbered from 1, when speaker recognition ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<u32>,
 }
 
 /// What to transcribe.
@@ -910,6 +913,9 @@ pub struct TranscribeRequest {
     /// that was found before: it is then not looked for again.
     #[serde(default)]
     pub speech: Option<Vec<(f64, f64)>>,
+    /// Attribute each caption to a speaker. Needs the speaker model.
+    #[serde(default)]
+    pub speakers: bool,
 }
 
 struct LoadedModel {
@@ -1037,6 +1043,10 @@ impl Transcriber {
         if id == crate::parakeet::ID {
             return crate::parakeet::download(dirs, job.cancel_flag(), &mut progress);
         }
+        #[cfg(feature = "diarize")]
+        if id == crate::diarize::ID {
+            return crate::diarize::download(dirs, job.cancel_flag(), &mut progress);
+        }
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
             return Ok(());
@@ -1075,6 +1085,10 @@ impl Transcriber {
         if id == crate::parakeet::ID {
             return Some(crate::parakeet::sources());
         }
+        #[cfg(feature = "diarize")]
+        if id == crate::diarize::ID {
+            return Some(crate::diarize::sources());
+        }
         known(id)?;
         let file = model_archive(id);
         let sources = concat_host::models::sources(&file, &model_upstream(id));
@@ -1094,6 +1108,13 @@ impl Transcriber {
                 return Err("a transcription is running - wait for it or cancel it first".into());
             }
             return crate::parakeet::delete(dirs);
+        }
+        #[cfg(feature = "diarize")]
+        if id == crate::diarize::ID {
+            if self.gate.is_busy() {
+                return Err("a transcription is running - wait for it or cancel it first".into());
+            }
+            return crate::diarize::delete(dirs);
         }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
@@ -1127,7 +1148,26 @@ impl Transcriber {
         request: &TranscribeRequest,
         progress: impl FnMut(JobStage) + Send + 'static,
     ) -> Result<Vec<Segment>, Halt> {
-        self.run(dirs, request, Recipe::SHIPPED, progress)
+        let speakers = request.speakers;
+        let path = request.path.clone();
+        let stream = request.audio_stream;
+        let start = request.source_start;
+        let window = request.window;
+        let mut segments = self.run(dirs, request, Recipe::SHIPPED, progress)?;
+        if speakers {
+            #[cfg(feature = "diarize")]
+            {
+                let pcm = read_16k(&path, start, Some(window), stream)?;
+                let cancel = std::sync::atomic::AtomicBool::new(false);
+                crate::diarize::label(dirs, &pcm, &mut segments, &cancel, &mut |_| {})?;
+            }
+            #[cfg(not(feature = "diarize"))]
+            {
+                let _ = (dirs, path, stream, start, window);
+                return Err("speaker recognition is not in this build".into());
+            }
+        }
+        Ok(segments)
     }
 
     fn run(
@@ -1721,6 +1761,7 @@ fn token_words(tokens: &[HeardToken]) -> Vec<Word> {
             text,
             confidence: (p / count as f32).clamp(0.0, 1.0),
             keyword: false,
+            speaker: None,
         };
         match words.last_mut() {
             Some(last) if !word.text.chars().any(char::is_alphanumeric) => {
@@ -1768,6 +1809,7 @@ fn spread(start: f64, end: f64, line: &str) -> Vec<Word> {
                 text: (*word).to_owned(),
                 confidence: 0.5,
                 keyword: false,
+                speaker: None,
             };
             at += share;
             timed
@@ -1795,6 +1837,7 @@ fn keep_segment(start: f64, end: f64, text: String) -> Option<Segment> {
         end,
         text,
         words: Vec::new(),
+        speaker: None,
     })
 }
 
@@ -2057,6 +2100,7 @@ mod tests {
                 text: "a".into(),
                 confidence: 1.0,
                 keyword: false,
+                speaker: None,
             };
             2
         ];
@@ -2090,6 +2134,7 @@ mod tests {
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANGUAGE").ok(),
                     speech: None,
+                    speakers: false,
                 },
                 |_| {},
             )
@@ -2198,6 +2243,7 @@ mod tests {
             model_id: model.to_owned(),
             language: None,
             speech: None,
+            speakers: false,
         };
         (scratch, dirs, request)
     }
@@ -2483,6 +2529,7 @@ mod tests {
             end: start + 1.0,
             text: text.to_owned(),
             words: Vec::new(),
+            speaker: None,
         };
         let kept = drop_repeats(vec![
             line(0.0, "Yes."),
@@ -2657,6 +2704,7 @@ mod accuracy {
                         model_id: model.to_owned(),
                         language,
                         speech: None,
+                        speakers: false,
                     };
                     // The model's load is timed apart from the work: it is
                     // paid once per session, not per run.
@@ -2757,6 +2805,7 @@ mod real_audio {
                 .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
             speech: None,
+            speakers: false,
         };
         let started = std::time::Instant::now();
         // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on

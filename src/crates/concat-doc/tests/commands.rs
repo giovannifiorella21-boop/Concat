@@ -675,6 +675,7 @@ fn captions_take_an_empty_top_lane_before_making_one() {
         words: words.into(),
         times: Vec::new(),
         heard: None,
+        color: None,
     };
     let place = |h: &mut Hist, words: &str| -> LaneId {
         created(&exec(
@@ -715,6 +716,7 @@ fn captions_go_on_a_caption_lane_in_its_look() {
             words: "second".into(),
             times: Vec::new(),
             heard: None,
+            color: None,
         },
         Cue {
             start: secs(0.0),
@@ -722,6 +724,7 @@ fn captions_go_on_a_caption_lane_in_its_look() {
             words: "first".into(),
             times: Vec::new(),
             heard: None,
+            color: None,
         },
         Cue {
             start: secs(4.0),
@@ -729,6 +732,7 @@ fn captions_go_on_a_caption_lane_in_its_look() {
             words: "  ".into(),
             times: Vec::new(),
             heard: None,
+            color: None,
         },
     ];
     let lane: LaneId = created(&exec(
@@ -805,6 +809,7 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
                     word(1.0, 13, 20),
                 ],
                 heard: None,
+                color: None,
             }],
             look: CaptionLook::default(),
             lane: None,
@@ -880,6 +885,7 @@ fn a_restyle_moves_no_caption_and_a_look_is_told_by_the_look_alone() {
             ..TimedWord::default()
         }],
         heard: None,
+        color: None,
     };
     let lane: LaneId = created(&exec(
         &mut h,
@@ -2814,6 +2820,7 @@ fn a_stretch_becomes_a_timeline_of_its_own_and_the_first_is_not_touched() {
                         words: "said".into(),
                         times: Vec::new(),
                         heard: Some(talk),
+                        color: None,
                     })
                     .into(),
                 CaptionLook {

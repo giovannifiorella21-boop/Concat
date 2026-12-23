@@ -453,6 +453,18 @@ export struct CaptionsSheetData {
     language-fixed: bool,
     /// How heard words are cut: 0 a short line, 1 two lines, 2 one word.
     split: int,
+    /// Recognise speakers.
+    speakers: bool,
+    /// Write speaker names on the captions.
+    speaker-labels: bool,
+    /// Translate into the Settings language.
+    translate: bool,
+    /// An API key is saved, or the translator is a local server.
+    translate-ready: bool,
+    /// The speaker model is on disk.
+    speakers-ready: bool,
+    /// Target language shown on the translate switch.
+    target-language: string,
     running: bool,
     /// 0..1: where the transcription surely is.
     progress: float,
@@ -491,6 +503,9 @@ export component CaptionsForm inherits VerticalLayout {
     callback model-changed(index: int);
     callback language-changed(index: int);
     callback split-changed(index: int);
+    callback speakers-toggled(on: bool);
+    callback speaker-labels-toggled(on: bool);
+    callback translate-toggled(on: bool);
     callback begin();
     callback cancel();
     /// Subtitle files picked to place as captions, each on a lane of its
@@ -616,6 +631,47 @@ export component CaptionsForm inherits VerticalLayout {
 
             if !root.data.ready: Text {
                 text: I18n.t("captions.downloadTranscriberModelFirst");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-prose;
+                wrap: word-wrap;
+            }
+        }
+
+        if !root.data.running && root.from-voice: DialogSection {
+            title: I18n.t("captions.recogniseSpeakers");
+            hint: I18n.t("captions.recogniseSpeakersHint");
+            switchable: true;
+            on: root.data.speakers;
+            open: root.data.speakers;
+            switched(on) => { root.speakers-toggled(on); }
+
+            DialogSection {
+                first: true;
+                ruled: false;
+                title: I18n.t("captions.speakerLabels");
+                switchable: true;
+                on: root.data.speaker-labels;
+                switched(on) => { root.speaker-labels-toggled(on); }
+            }
+
+            if !root.data.speakers-ready: Text {
+                text: I18n.t("captions.downloadSpeakerModelFirst");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-prose;
+                wrap: word-wrap;
+            }
+        }
+
+        if !root.data.running && root.from-voice: DialogSection {
+            title: I18n.t1("captions.translateInto", root.data.target-language);
+            hint: I18n.t("captions.translateHint");
+            switchable: true;
+            on: root.data.translate;
+            open: root.data.translate;
+            switched(on) => { root.translate-toggled(on); }
+
+            if !root.data.translate-ready: Text {
+                text: I18n.t("captions.addTranslationKeyFirst");
                 color: Theme.fg-muted;
                 font-size: Theme.fs-prose;
                 wrap: word-wrap;
@@ -779,6 +835,9 @@ export component CaptionsDialog inherits Modal {
     callback model-changed(index: int);
     callback language-changed(index: int);
     callback split-changed(index: int);
+    callback speakers-toggled(on: bool);
+    callback speaker-labels-toggled(on: bool);
+    callback translate-toggled(on: bool);
     callback begin();
     callback cancel();
     callback subtitles-in();
@@ -800,6 +859,9 @@ export component CaptionsDialog inherits Modal {
         model-changed(index) => { root.model-changed(index); }
         language-changed(index) => { root.language-changed(index); }
         split-changed(index) => { root.split-changed(index); }
+        speakers-toggled(on) => { root.speakers-toggled(on); }
+        speaker-labels-toggled(on) => { root.speaker-labels-toggled(on); }
+        translate-toggled(on) => { root.translate-toggled(on); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }
         subtitles-in => { root.subtitles-in(); }

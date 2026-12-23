@@ -347,6 +347,24 @@ pub struct Preferences {
     /// The caption style captions are set in, by id; `None` and a style no
     /// longer installed are Classic.
     pub caption_look: Option<String>,
+    /// Recognise speakers when generating captions.
+    pub caption_speakers: bool,
+    /// Write speaker names in front of caption lines.
+    pub caption_speaker_labels: Option<bool>,
+    /// Translate generated captions.
+    pub caption_translate: bool,
+    /// Translation provider: gemini, groq, openai, anthropic, custom.
+    /// Absent is Gemini.
+    pub translate_provider: Option<String>,
+    /// Translation model name. Absent is the provider's default.
+    pub translate_model: Option<String>,
+    /// Target language for translated captions. Absent is Italian.
+    pub translate_language: Option<String>,
+    /// Base URL for a custom OpenAI-compatible translator.
+    pub translate_base_url: Option<String>,
+    /// Names given to speakers, keyed by "1", "2", ...
+    #[serde(default)]
+    pub speaker_names: BTreeMap<String, String>,
     /// The chosen speech model id.
     pub tts_model: Option<String>,
     /// The chosen voice id.

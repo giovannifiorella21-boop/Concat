@@ -129,6 +129,7 @@ fn cue(start: f64, end: f64, words: &str, clip: Option<ItemId>) -> Cue {
             },
         ],
         heard: clip,
+        color: None,
     }
 }
 
@@ -708,6 +709,7 @@ fn a_word_cut_from_the_middle_leaves_one_caption() {
                     said(4.2, 0.8, 19, 23),
                 ],
                 heard: Some(clip),
+                color: None,
             }],
             look: CaptionLook::default(),
             lane: None,

@@ -1689,6 +1689,7 @@ pub(crate) mod tests {
                 model_id: crate::parakeet::ID.to_owned(),
                 language: Some(code),
                 speech: None,
+                speakers: false,
             };
             let segments = crate::Transcriber::new()
                 .transcribe(&dirs, &request, |_| {})
@@ -1819,6 +1820,7 @@ pub(crate) mod tests {
                     model_id: model.clone(),
                     language: None,
                     speech: None,
+                    speakers: false,
                 },
                 |_| {},
             );

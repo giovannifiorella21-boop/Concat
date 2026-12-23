@@ -45,6 +45,7 @@ TABLES = {
     "chatterbox": CRATES / "concat-speech" / "src" / "chatterbox.rs",
     "whisper": CRATES / "concat-speech" / "src" / "transcribe.rs",
     "parakeet": CRATES / "concat-speech" / "src" / "parakeet.rs",
+    "speaker": CRATES / "concat-speech" / "src" / "diarize.rs",
     "kokoro": CRATES / "concat-speech" / "src" / "kokoro" / "mod.rs",
     "pocket": CRATES / "concat-speech" / "src" / "pocket.rs",
 }

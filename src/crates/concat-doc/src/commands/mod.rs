@@ -216,6 +216,9 @@ pub struct Cue {
     /// a script or a file. A cue that does not fall inside the clip's
     /// window is placed as heard in none.
     pub heard: Option<ItemId>,
+    /// A fill of this caption's own, over the lane's look: a speaker's
+    /// colour. None keeps the look's.
+    pub color: Option<crate::model::Color>,
 }
 
 /// Where one clip of a drag is going: `ClipMove`.

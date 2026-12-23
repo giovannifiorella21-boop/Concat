@@ -184,16 +184,15 @@ impl Ed<'_> {
             } else {
                 nearest_gap(self.d, lane, start, len, &[])
             };
-            let mut item = Item::new(
-                lane,
-                start,
-                len,
-                Content::Title(look.title_for(
-                    cue.words.clone(),
-                    Vec::new(),
-                    crate::model::tidy_words(&cue.words, &cue.times),
-                )),
+            let mut title = look.title_for(
+                cue.words.clone(),
+                Vec::new(),
+                crate::model::tidy_words(&cue.words, &cue.times),
             );
+            if let Some(color) = cue.color {
+                title.color = color;
+            }
+            let mut item = Item::new(lane, start, len, Content::Title(title));
             item.name = first_line(&cue.words);
             item.picture.offset_y.value = look.offset_y;
             item.heard = cue

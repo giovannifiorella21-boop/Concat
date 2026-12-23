@@ -2725,6 +2725,32 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_model_choose_file(on_window!(|state, id: SharedString| {
         state.handle(Msg::Settings(SettingsMsg::ModelChooseFile(id.to_string())));
     }));
+    app.on_translate_provider_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::TranslateProviderChanged(index)));
+    }));
+    app.on_translate_key_edited(on_window!(|state, text: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::TranslateKeyEdited(
+            text.to_string(),
+        )));
+    }));
+    app.on_translate_model_edited(on_window!(|state, text: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::TranslateModelEdited(
+            text.to_string(),
+        )));
+    }));
+    app.on_translate_language_edited(on_window!(|state, text: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::TranslateLanguageEdited(
+            text.to_string(),
+        )));
+    }));
+    app.on_translate_base_edited(on_window!(|state, text: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::TranslateBaseEdited(
+            text.to_string(),
+        )));
+    }));
+    app.on_translate_open_key_page(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::TranslateOpenKeyPage));
+    }));
 
     // ── the tray's sound and word tools ──
     // The tray's panel buttons are toggles: a press opens the panel, or
@@ -2806,6 +2832,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_captions_split_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
     }));
+    app.on_captions_speakers_toggled(on_window!(|state, on: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::SpeakersToggled(on)));
+    }));
+    app.on_captions_speaker_labels_toggled(on_window!(|state, on: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::SpeakerLabelsToggled(on)));
+    }));
+    app.on_captions_translate_toggled(on_window!(|state, on: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::TranslateToggled(on)));
+    }));
     app.on_captions_begin(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Begin));
     }));
@@ -2839,6 +2874,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_captions_split_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
+    }));
+    editor.on_captions_speakers_toggled(on_window!(|state, on: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::SpeakersToggled(on)));
+    }));
+    editor.on_captions_speaker_labels_toggled(on_window!(|state, on: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::SpeakerLabelsToggled(on)));
+    }));
+    editor.on_captions_translate_toggled(on_window!(|state, on: bool| {
+        state.handle(Msg::Captions(CaptionsMsg::TranslateToggled(on)));
     }));
     editor.on_captions_begin(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Begin));

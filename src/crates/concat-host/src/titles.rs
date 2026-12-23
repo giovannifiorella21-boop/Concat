@@ -2289,6 +2289,7 @@ mod tests {
                 words: "go now".into(),
                 times: vec![timed(0.0, 0, 2), timed(0.4, 3, 6)],
                 heard: None,
+                color: None,
             })
             .collect();
         let mut doc = Doc::new();

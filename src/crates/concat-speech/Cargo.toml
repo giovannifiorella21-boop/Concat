@@ -72,6 +72,8 @@ ort = { workspace = true, optional = true, features = ["directml"] }
 kokoro = ["dep:concat-infer", "dep:concat-vision"]
 # Fast captions in English and 24 European languages; see parakeet.rs.
 parakeet = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
+# Speaker recognition for captions: CAM++ on ONNX Runtime; see diarize.rs.
+diarize = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
 # Quick voice: Pocket TTS on ONNX Runtime, through concat-infer, its
 # SentencePiece vocabulary read by the tokenizers crate. A few hundred

@@ -2759,6 +2759,7 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
                         words: cue.text.clone(),
                         times: Vec::new(),
                         heard: None,
+                        color: None,
                     })
                 })
                 .collect::<Result<_, String>>()?,

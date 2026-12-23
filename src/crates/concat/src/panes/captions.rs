@@ -74,6 +74,14 @@ pub enum CaptionsMsg {
     LanguageChanged(i32),
     /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
     SplitChanged(i32),
+    /// Recognise speakers in the clip's sound.
+    SpeakersToggled(bool),
+    /// Write speaker names in front of the captions.
+    SpeakerLabelsToggled(bool),
+    /// Translate the captions into the language Settings names.
+    TranslateToggled(bool),
+    /// The translator is done: the same segments, in the target language.
+    Translated(Result<Vec<Segment>, Halt>),
     /// Run the pass the sheet describes.
     Begin,
     Cancel,
@@ -175,6 +183,14 @@ const WINDOW_SECONDS_PER_MB: f32 = 1.0 / 160.0;
 /// for older machines.
 const FAST_WINDOW_SECONDS: f32 = 1.5;
 
+/// What a caption run is doing after, or instead of, hearing the words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Hearing,
+    Translating,
+}
+
 /// The captions sheet's state.
 #[derive(Default)]
 pub struct CaptionsPane {
@@ -210,6 +226,16 @@ pub struct CaptionsPane {
     /// How heard words are laid on screen: 0 as the style lays them, 1 a
     /// short line, 2 two lines, 3 one word.
     pub split: usize,
+    /// Recognise speakers.
+    pub speakers: bool,
+    /// Write speaker names on the captions.
+    pub speaker_labels: bool,
+    /// Translate into the Settings language.
+    pub translate: bool,
+    /// What the running job is doing after the words are heard.
+    phase: Phase,
+    /// Stops a translation in flight.
+    translate_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub running: bool,
     /// How far the running transcription looks.
     pub pace: Pace,
@@ -321,6 +347,25 @@ impl CaptionsPane {
                 studio.prefs.save(&studio.host.dirs);
             }
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
+            CaptionsMsg::SpeakersToggled(on) => {
+                self.speakers = on;
+                studio.prefs.caption_speakers = on;
+                studio.prefs.save(&studio.host.dirs);
+            }
+            CaptionsMsg::SpeakerLabelsToggled(on) => {
+                self.speaker_labels = on;
+                studio.prefs.caption_speaker_labels = Some(on);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            CaptionsMsg::TranslateToggled(on) => {
+                self.translate = on;
+                studio.prefs.caption_translate = on;
+                studio.prefs.save(&studio.host.dirs);
+            }
+            CaptionsMsg::Translated(result) => {
+                self.phase = Phase::Hearing;
+                studio.handle(Msg::Captions(CaptionsMsg::Finished(result)));
+            }
             CaptionsMsg::Begin => {
                 if self.from_voice {
                     self.run_sound(studio);
@@ -330,7 +375,10 @@ impl CaptionsPane {
             }
             CaptionsMsg::Cancel => {
                 studio.host.transcriber.cancel();
+                self.translate_cancel
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
                 self.running = false;
+                self.phase = Phase::Hearing;
                 self.queue.clear();
                 self.cues.clear();
                 self.open = false;
@@ -349,11 +397,18 @@ impl CaptionsPane {
                             self.running = false;
                             return;
                         };
+                        if self.translate && self.phase != Phase::Translating {
+                            self.subject = Some(subject);
+                            self.start_translate(studio, segments);
+                            return;
+                        }
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
-                        let lines: Vec<Heard> =
-                            in_split(segments, layout).into_iter().map(heard).collect();
+                        let lines: Vec<Heard> = in_split(segments, layout)
+                            .into_iter()
+                            .map(|segment| heard(segment, studio, self.speaker_labels))
+                            .collect();
                         let cues = heard_cues(&lines, subject.clip, subject.start, subject.speed);
                         log::info!(
                             "captions: heard {} captions in the clip at {:.2} s",
@@ -768,6 +823,9 @@ impl CaptionsPane {
                 .filter(|code| language_row(Some(code)) > 0),
             timings: std::mem::take(&mut self.timings),
             shown: self.shown,
+            speakers: studio.prefs.caption_speakers,
+            speaker_labels: studio.prefs.caption_speaker_labels.unwrap_or(true),
+            translate: studio.prefs.caption_translate,
             ..CaptionsPane::default()
         };
     }
@@ -825,6 +883,7 @@ impl CaptionsPane {
                     words: text,
                     times: Vec::new(),
                     heard: None,
+                    color: None,
                 };
                 at += seconds;
                 cue
@@ -867,6 +926,24 @@ impl CaptionsPane {
             self.message = t("captions.downloadTranscriberModelFirst");
             return;
         }
+        if self.speakers && !concat_speech::diarize::installed(&studio.host.dirs) {
+            self.message = t("captions.downloadSpeakerModelFirst");
+            return;
+        }
+        if self.translate {
+            let provider = concat_speech::translate::Provider::parse(
+                studio.prefs.translate_provider.as_deref(),
+            );
+            if provider != concat_speech::translate::Provider::Custom
+                && concat_speech::translate::load_key(&studio.host.dirs).is_none()
+            {
+                self.message = t("captions.addTranslationKeyFirst");
+                return;
+            }
+        }
+        self.translate_cancel
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        self.phase = Phase::Hearing;
         self.cues.clear();
         self.total = queue.len();
         self.done = 0;
@@ -968,6 +1045,7 @@ impl CaptionsPane {
                 .then(|| self.language.clone())
                 .flatten(),
             speech: None,
+            speakers: self.speakers,
         };
         let dirs = studio.host.dirs.clone();
         let transcriber = Arc::clone(&studio.host.transcriber);
@@ -1030,6 +1108,59 @@ impl CaptionsPane {
             |studio, _, _, result| studio.handle(Msg::Captions(CaptionsMsg::Finished(result))),
         );
         Ok(())
+    }
+
+    /// Translates `segments` on a worker, then finishes as a transcription would.
+    fn start_translate(&mut self, studio: &mut Studio, mut segments: Vec<Segment>) {
+        self.phase = Phase::Translating;
+        self.running = true;
+        let dirs = studio.host.dirs.clone();
+        let provider =
+            concat_speech::translate::Provider::parse(studio.prefs.translate_provider.as_deref());
+        let request = concat_speech::translate::Request {
+            provider,
+            api_key: concat_speech::translate::load_key(&dirs).unwrap_or_default(),
+            model: studio
+                .prefs
+                .translate_model
+                .clone()
+                .filter(|model| !model.trim().is_empty())
+                .unwrap_or_else(|| provider.default_model().to_owned()),
+            language: studio
+                .prefs
+                .translate_language
+                .clone()
+                .unwrap_or_else(|| "Italian".to_owned()),
+            base_url: studio
+                .prefs
+                .translate_base_url
+                .clone()
+                .unwrap_or_else(|| provider.default_base().to_owned()),
+        };
+        let cancel = std::sync::Arc::clone(&self.translate_cancel);
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || {
+                let mut progress = |done: f32| {
+                    on_ui_in_project(epoch, move |studio, _, _| {
+                        studio.handle(Msg::Captions(CaptionsMsg::Progress(
+                            concat_speech::JobStage::Working {
+                                done,
+                                next: (done + 0.2).min(1.0),
+                            },
+                        )));
+                    });
+                };
+                concat_speech::translate::translate(
+                    &request,
+                    &mut segments,
+                    cancel.as_ref(),
+                    &mut progress,
+                )?;
+                Ok(segments)
+            },
+            |studio, _, _, result| studio.handle(Msg::Captions(CaptionsMsg::Translated(result))),
+        );
     }
 
     /// Whether the model the sheet has chosen hears only English.
@@ -1107,18 +1238,33 @@ impl CaptionsPane {
             },
             language_fixed: english_only,
             split: self.split as i32,
+            speakers: self.speakers,
+            speaker_labels: self.speaker_labels,
+            translate: self.translate,
+            translate_ready: concat_speech::translate::load_key(&studio.host.dirs).is_some()
+                || concat_speech::translate::Provider::parse(
+                    studio.prefs.translate_provider.as_deref(),
+                ) == concat_speech::translate::Provider::Custom,
+            speakers_ready: speaker_model_ready(studio),
+            target_language: studio
+                .prefs
+                .translate_language
+                .clone()
+                .unwrap_or_else(|| "Italiano".to_owned())
+                .into(),
             running: self.running,
             progress: before + share * self.pace.floor,
             ceiling: before + share * self.pace.ceiling,
             step: self.pace.step,
             left,
-            stage: match self.pace.stage() {
-                Some(Stage::Loading) => t("captions.loadingTheModel"),
-                Some(Stage::Working) if self.total > 1 => tf(
+            stage: match (self.phase, self.pace.stage()) {
+                (Phase::Translating, _) => t("captions.translating"),
+                (_, Some(Stage::Loading)) => t("captions.loadingTheModel"),
+                (_, Some(Stage::Working)) if self.total > 1 => tf(
                     "captions.transcribingClipOf",
                     &[&(self.done + 1).min(self.total), &self.total],
                 ),
-                Some(Stage::Working) => t("captions.transcribing"),
+                (_, Some(Stage::Working)) => t("captions.transcribing"),
                 _ => t("captions.readingTheSound"),
             }
             .into(),
@@ -1396,7 +1542,8 @@ fn source_label(name: &str, start: f64) -> String {
 }
 
 /// A line heard, with its words timed.
-fn heard(segment: Segment) -> Heard {
+fn heard(segment: Segment, studio: &Studio, labels: bool) -> Heard {
+    let speaker = segment.speaker;
     Heard {
         start: segment.start,
         end: segment.end,
@@ -1411,7 +1558,24 @@ fn heard(segment: Segment) -> Heard {
                 keyword: word.keyword,
             })
             .collect(),
+        speaker,
+        speaker_name: speaker.map(|id| speaker_name(studio, id)),
+        label_speaker: labels && speaker.is_some(),
     }
+}
+
+fn speaker_name(studio: &Studio, id: u32) -> String {
+    studio
+        .prefs
+        .speaker_names
+        .get(&id.to_string())
+        .cloned()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| tf("captions.speakerN", &[&id]))
+}
+
+fn speaker_model_ready(studio: &Studio) -> bool {
+    concat_speech::diarize::installed(&studio.host.dirs)
 }
 
 /// The look captions are set in, before their own size and place: the
@@ -1447,7 +1611,10 @@ pub fn cues_for(
     let cues: Vec<Cue> = runs
         .iter()
         .flat_map(|(clip, words)| {
-            let heard: Vec<Heard> = captions(words, layout).into_iter().map(heard).collect();
+            let heard: Vec<Heard> = captions(words, layout)
+                .into_iter()
+                .map(|segment| heard(segment, studio, false))
+                .collect();
             heard_cues(&heard, Some(*clip), 0.0, 1.0)
         })
         .collect();
@@ -1483,15 +1650,33 @@ fn caption_layout(studio: &Studio, row: usize) -> Layout {
 fn in_split(segments: Vec<Segment>, split: Layout) -> Vec<Segment> {
     let mut out = Vec::new();
     let mut words = Vec::new();
+    let flush = |words: &mut Vec<Word>, out: &mut Vec<Segment>| {
+        if words.is_empty() {
+            return;
+        }
+        let speaker = words.first().and_then(|word| word.speaker);
+        let mut laid = captions(words, split);
+        for segment in &mut laid {
+            segment.speaker = speaker.or(segment.speaker);
+        }
+        out.extend(laid);
+        words.clear();
+    };
     for segment in segments {
         if segment.words.is_empty() {
-            out.extend(captions(&std::mem::take(&mut words), split));
+            flush(&mut words, &mut out);
             out.push(segment);
         } else {
+            if words
+                .first()
+                .is_some_and(|word| word.speaker != segment.speaker)
+            {
+                flush(&mut words, &mut out);
+            }
             words.extend(segment.words);
         }
     }
-    out.extend(captions(&words, split));
+    flush(&mut words, &mut out);
     out
 }
 
