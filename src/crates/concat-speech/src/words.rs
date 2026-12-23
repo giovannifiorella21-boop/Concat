@@ -33,6 +33,9 @@ pub struct Word {
     /// keyword look.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keyword: bool,
+    /// Who said it, numbered from 1, when speaker recognition ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<u32>,
 }
 
 /// Something that hears words in speech.
@@ -364,6 +367,7 @@ fn segment_of(words: &[&Word], breaks: &[usize]) -> Segment {
         end: words.last().map_or(start, |word| word.end.max(start)),
         text,
         words: words.iter().map(|word| (*word).clone()).collect(),
+        speaker: words.first().and_then(|word| word.speaker),
     }
 }
 
@@ -438,6 +442,7 @@ mod tests {
             text: "word".into(),
             confidence: 1.0,
             keyword: false,
+            speaker: None,
         }
     }
 
@@ -479,6 +484,7 @@ mod tests {
                 text: word.to_owned(),
                 confidence: 1.0,
                 keyword: false,
+                speaker: None,
             })
             .collect()
     }

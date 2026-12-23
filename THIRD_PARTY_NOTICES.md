@@ -80,6 +80,17 @@ unmodified. The model is downloaded on demand and never bundled. Concat's
 own code computes its input features and decodes its output; no sherpa-onnx
 code is part of the app.
 
+## 3D-Speaker CAM++
+
+Speaker recognition for captions uses 3D-Speaker's CAM++ model
+(`speech_campplus_sv_zh_en_16k-common_advanced`, Apache-2.0,
+https://github.com/modelscope/3D-Speaker), as the ONNX export k2-fsa
+publishes for sherpa-onnx
+(https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models).
+Concat downloads that file on demand and never bundles it. Concat's own
+code computes the Kaldi-style filterbanks, runs the graph on ONNX Runtime
+and clusters the embeddings; no sherpa-onnx code is part of the app.
+
 ## Slint (GPL-3.0-only, or Royalty-free for commercial builds)
 
 The `concat` crate (`src/crates/concat`) builds against

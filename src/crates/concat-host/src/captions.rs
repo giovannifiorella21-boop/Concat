@@ -133,6 +133,12 @@ pub struct Heard {
     /// Its words each timed, where the recogniser timed them; empty where
     /// it did not.
     pub words: Vec<HeardWord>,
+    /// Who said it, numbered from 1, when speaker recognition ran.
+    pub speaker: Option<u32>,
+    /// The name shown for that speaker, when one is known.
+    pub speaker_name: Option<String>,
+    /// Whether the name is written in front of the words.
+    pub label_speaker: bool,
 }
 
 /// One word heard, timed in the clip's own source.
@@ -165,16 +171,46 @@ pub fn heard_cues(heard: &[Heard], clip: Option<ItemId>, clip_start: f64, speed:
             let start = Tick::from_display_seconds((clip_start + stretch.start / speed).max(0.0))?;
             let seconds = ((stretch.end - stretch.start) / speed).max(SHORTEST);
             let len = TickLen::try_from(Tick::from_display_seconds(seconds)?.get()).ok()?;
-            let text = stretch.text.trim();
+            let spoken = stretch.text.trim();
+            let text = if stretch.label_speaker {
+                match stretch
+                    .speaker_name
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                {
+                    Some(name) => format!("{name}: {spoken}"),
+                    None => spoken.to_owned(),
+                }
+            } else {
+                spoken.to_owned()
+            };
             Some(Cue {
                 start,
                 len,
-                words: text.to_owned(),
-                times: timed(stretch, text, speed),
+                times: timed(stretch, &text, speed),
+                words: text,
                 heard: clip,
+                color: stretch.speaker.map(speaker_color),
             })
         })
         .collect()
+}
+
+/// A colour for speaker `id`, numbered from 1: distinct on a caption, and
+/// readable over a picture.
+pub fn speaker_color(id: u32) -> concat_doc::model::Color {
+    const PALETTE: [(u8, u8, u8); 8] = [
+        (255, 255, 255),
+        (255, 214, 102),
+        (126, 206, 255),
+        (168, 230, 161),
+        (255, 168, 196),
+        (206, 176, 255),
+        (255, 186, 130),
+        (160, 230, 220),
+    ];
+    let (r, g, b) = PALETTE[(id.saturating_sub(1) as usize) % PALETTE.len()];
+    concat_doc::model::Color::rgb(r, g, b)
 }
 
 /// A stretch's words timed from its start on the timeline at `speed`,
@@ -351,6 +387,9 @@ mod tests {
             end,
             text: text.to_owned(),
             words: Vec::new(),
+            speaker: None,
+            speaker_name: None,
+            label_speaker: false,
         }
     }
 

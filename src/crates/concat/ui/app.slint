@@ -439,6 +439,12 @@ export component App inherits Window {
     callback model-remove(id: string);
     callback model-open-link(id: string);
     callback model-choose-file(id: string);
+    callback translate-provider-changed(index: int);
+    callback translate-key-edited(text: string);
+    callback translate-model-edited(text: string);
+    callback translate-language-edited(text: string);
+    callback translate-base-edited(text: string);
+    callback translate-open-key-page();
 
     callback open-settings();
     callback export-clicked();
@@ -468,6 +474,9 @@ export component App inherits Window {
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
     callback captions-split-changed(index: int);
+    callback captions-speakers-toggled(on: bool);
+    callback captions-speaker-labels-toggled(on: bool);
+    callback captions-translate-toggled(on: bool);
     callback captions-begin();
     callback captions-cancel();
     callback captions-subtitles-in();
@@ -897,6 +906,9 @@ export component App inherits Window {
             model-changed(index) => { root.captions-model-changed(index); }
             language-changed(index) => { root.captions-language-changed(index); }
             split-changed(index) => { root.captions-split-changed(index); }
+            speakers-toggled(on) => { root.captions-speakers-toggled(on); }
+            speaker-labels-toggled(on) => { root.captions-speaker-labels-toggled(on); }
+            translate-toggled(on) => { root.captions-translate-toggled(on); }
             begin => { root.captions-begin(); }
             cancel => { root.captions-cancel(); }
             subtitles-in => { root.captions-subtitles-in(); }
@@ -1054,6 +1066,12 @@ export component App inherits Window {
         model-remove(id) => { root.model-remove(id); }
         model-open-link(id) => { root.model-open-link(id); }
         model-choose-file(id) => { root.model-choose-file(id); }
+        translate-provider-changed(index) => { root.translate-provider-changed(index); }
+        translate-key-edited(text) => { root.translate-key-edited(text); }
+        translate-model-edited(text) => { root.translate-model-edited(text); }
+        translate-language-edited(text) => { root.translate-language-edited(text); }
+        translate-base-edited(text) => { root.translate-base-edited(text); }
+        translate-open-key-page => { root.translate-open-key-page(); }
     }
 
     in property <RelinkData> relink;

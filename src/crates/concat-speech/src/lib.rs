@@ -24,6 +24,8 @@ pub mod apart;
 pub mod beats;
 #[cfg(feature = "chatterbox")]
 pub mod chatterbox;
+#[cfg(feature = "diarize")]
+pub mod diarize;
 #[cfg(feature = "isolate")]
 pub mod isolate;
 #[cfg(feature = "kokoro")]
@@ -33,6 +35,7 @@ pub mod parakeet;
 #[cfg(feature = "pocket")]
 pub mod pocket;
 pub mod transcribe;
+pub mod translate;
 pub mod tts;
 #[cfg(feature = "isolate")]
 pub mod vocals;

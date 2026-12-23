@@ -273,6 +273,7 @@ fn command(m: &Model, op: &Op) -> Option<Command> {
                     words: format!("cue {k}"),
                     times: Vec::new(),
                     heard: None,
+                    color: None,
                 })
                 .collect(),
             look: CaptionLook::default(),

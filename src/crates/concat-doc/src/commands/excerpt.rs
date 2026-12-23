@@ -164,6 +164,7 @@ impl Ed<'_> {
                         start: Tick::ZERO + (start - from),
                         len,
                         heard: cue.heard.and_then(|clip| copies.get(&clip).copied()),
+                        color: cue.color,
                         ..cue.clone()
                     })
                 })

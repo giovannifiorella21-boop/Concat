@@ -1225,6 +1225,7 @@ impl Api {
                     .flatten(),
                 model_id: model,
                 speech: None,
+                speakers: false,
             };
             (request, session.path().to_owned())
         };
@@ -1343,6 +1344,9 @@ impl Api {
                         keyword: word.keyword,
                     })
                     .collect(),
+                speaker: segment.speaker,
+                speaker_name: segment.speaker.map(|id| format!("Speaker {id}")),
+                label_speaker: segment.speaker.is_some(),
             })
             .collect();
         let look = (offset, font_size * style.size);
@@ -2447,6 +2451,7 @@ fn resplit(
                     end: segment.end,
                     text: segment.text.clone(),
                     words: Vec::new(),
+                    speaker: None,
                 });
             }
         }
@@ -2512,6 +2517,7 @@ fn segment_words(
                 text: tokens[at].0.clone(),
                 confidence: 1.0,
                 keyword,
+                speaker: None,
             });
             at += 1;
             continue;
@@ -2541,6 +2547,7 @@ fn segment_words(
                 text: token.0.clone(),
                 confidence: 0.0,
                 keyword: false,
+                speaker: None,
             });
             start = end;
         }

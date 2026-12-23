@@ -713,6 +713,7 @@ impl TranscriptPane {
                 text: word.text.clone(),
                 confidence: 1.0,
                 keyword: false,
+                speaker: None,
             };
             match runs.last_mut() {
                 Some((clip, run)) if *clip == word.spot.clip => run.push(said),
@@ -904,6 +905,7 @@ impl TranscriptPane {
                                     .filter(|(start, end)| start < end)
                                     .collect(),
                             ),
+                            speakers: false,
                         };
                         let (low, share) = ((before + within) / whole, long / whole);
                         let report = move |stage: JobStage| {

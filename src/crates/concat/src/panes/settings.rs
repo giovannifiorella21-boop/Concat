@@ -145,6 +145,12 @@ pub enum SettingsMsg {
         version: Version,
         result: Result<Installed, Halt>,
     },
+    TranslateProviderChanged(i32),
+    TranslateKeyEdited(String),
+    TranslateModelEdited(String),
+    TranslateLanguageEdited(String),
+    TranslateBaseEdited(String),
+    TranslateOpenKeyPage,
 }
 
 /// The Version page's index in the column of pages.
@@ -157,7 +163,7 @@ const SERVER_PAGE: i32 = 4;
 pub const SHORTCUTS_PAGE: i32 = 7;
 
 /// One downloadable model, as the settings sheet shows it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ModelState {
     pub id: String,
     pub name: String,
@@ -304,6 +310,8 @@ pub struct SettingsPane {
     server_apply_error: String,
     /// The transcriber models, installed or not.
     pub transcribers: Vec<ModelState>,
+    /// The speaker recognition model.
+    pub speaker_model: ModelState,
     /// The voice models, installed or not.
     pub voices: Vec<ModelState>,
     /// The Version page's list: the stable releases from 0.2.5 on, newest
@@ -564,7 +572,52 @@ impl SettingsPane {
                 log::info!("settings: Revert");
                 self.drop_server_draft();
             }
+            SettingsMsg::TranslateProviderChanged(index) => {
+                let provider = concat_speech::translate::Provider::ALL
+                    .get(index.max(0) as usize)
+                    .copied()
+                    .unwrap_or(concat_speech::translate::Provider::Gemini);
+                studio.prefs.translate_provider = Some(provider.id().to_owned());
+                studio.prefs.translate_model = Some(provider.default_model().to_owned());
+                if studio.prefs.translate_base_url.is_none()
+                    || studio.prefs.translate_provider.as_deref() != Some("custom")
+                {
+                    studio.prefs.translate_base_url = Some(provider.default_base().to_owned());
+                }
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::TranslateKeyEdited(text) => {
+                if let Err(error) = concat_speech::translate::save_key(&studio.host.dirs, &text) {
+                    log::warn!("settings: could not keep the translation key: {error}");
+                }
+            }
+            SettingsMsg::TranslateModelEdited(text) => {
+                studio.prefs.translate_model = Some(text);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::TranslateLanguageEdited(text) => {
+                studio.prefs.translate_language = Some(text);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::TranslateBaseEdited(text) => {
+                studio.prefs.translate_base_url = Some(text);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::TranslateOpenKeyPage => {
+                let provider = concat_speech::translate::Provider::parse(
+                    studio.prefs.translate_provider.as_deref(),
+                );
+                let page = provider.key_page();
+                if !page.is_empty()
+                    && let Err(error) = opener::open(page)
+                {
+                    log::warn!("settings: could not open {page}: {error}");
+                }
+            }
             SettingsMsg::ModelActivated(id) => {
+                if id == concat_speech::diarize::ID {
+                    return;
+                }
                 if self.is_transcriber(&id) {
                     log::info!("settings: Models {id}");
                     studio.prefs.transcriber_model = Some(id);
@@ -1080,6 +1133,7 @@ impl SettingsPane {
             .transcribers
             .iter()
             .chain(self.voices.iter())
+            .chain(std::iter::once(&self.speaker_model))
             .filter(|model| model.fetched.is_some())
             .map(|model| (model.id.clone(), (model.fetched, model.unpacking)))
             .collect();
@@ -1087,6 +1141,7 @@ impl SettingsPane {
             .transcribers
             .iter()
             .chain(self.voices.iter())
+            .chain(std::iter::once(&self.speaker_model))
             .filter_map(|model| Some((model.id.clone(), model.failure.clone()?)))
             .collect();
         let chosen_transcriber = studio.prefs.transcriber_model.clone();
@@ -1130,6 +1185,24 @@ impl SettingsPane {
                     }
                 })
                 .collect();
+        }
+        {
+            let (fetched, unpacking) = downloading
+                .get(concat_speech::diarize::ID)
+                .copied()
+                .unwrap_or((None, false));
+            self.speaker_model = ModelState {
+                id: concat_speech::diarize::ID.to_owned(),
+                name: t("settings.speakerModel"),
+                note: t("settings.speakerModelNote"),
+                megabytes: concat_speech::diarize::BYTES as f32 / 1_000_000.0,
+                accuracy: 4,
+                installed: concat_speech::diarize::installed(dirs),
+                active: false,
+                fetched,
+                unpacking,
+                failure: failed.get(concat_speech::diarize::ID).cloned(),
+            };
         }
         if let Ok(status) = concat_speech::Speech::status(dirs) {
             studio.speech.speakers = status.voices.clone();
@@ -1208,10 +1281,13 @@ impl SettingsPane {
     }
 
     fn is_transcriber(&self, id: &str) -> bool {
-        self.transcribers.iter().any(|model| model.id == id)
+        id == concat_speech::diarize::ID || self.transcribers.iter().any(|model| model.id == id)
     }
 
     fn model_mut(&mut self, id: &str) -> Option<&mut ModelState> {
+        if self.speaker_model.id == id {
+            return Some(&mut self.speaker_model);
+        }
         self.transcribers
             .iter_mut()
             .chain(self.voices.iter_mut())
@@ -1383,7 +1459,66 @@ impl SettingsPane {
                 .map(fixed_note)
                 .unwrap_or_default()
                 .into(),
+            translate_provider: concat_speech::translate::Provider::ALL
+                .iter()
+                .position(|provider| {
+                    *provider
+                        == concat_speech::translate::Provider::parse(
+                            studio.prefs.translate_provider.as_deref(),
+                        )
+                })
+                .unwrap_or(0) as i32,
+            translate_key: concat_speech::translate::load_key(&studio.host.dirs)
+                .unwrap_or_default()
+                .into(),
+            translate_model: studio
+                .prefs
+                .translate_model
+                .clone()
+                .filter(|model| !model.trim().is_empty())
+                .unwrap_or_else(|| {
+                    concat_speech::translate::Provider::parse(
+                        studio.prefs.translate_provider.as_deref(),
+                    )
+                    .default_model()
+                    .to_owned()
+                })
+                .into(),
+            translate_language: studio
+                .prefs
+                .translate_language
+                .clone()
+                .filter(|language| !language.trim().is_empty())
+                .unwrap_or_else(|| "Italiano".to_owned())
+                .into(),
+            translate_base: studio
+                .prefs
+                .translate_base_url
+                .clone()
+                .unwrap_or_else(|| {
+                    concat_speech::translate::Provider::parse(
+                        studio.prefs.translate_provider.as_deref(),
+                    )
+                    .default_base()
+                    .to_owned()
+                })
+                .into(),
+            translate_custom: concat_speech::translate::Provider::parse(
+                studio.prefs.translate_provider.as_deref(),
+            ) == concat_speech::translate::Provider::Custom,
+            translate_key_hint: translate_hint(studio).into(),
+            speaker_model: self.speaker_model.row(),
         }
+    }
+}
+
+fn translate_hint(studio: &Studio) -> String {
+    match concat_speech::translate::Provider::parse(studio.prefs.translate_provider.as_deref()) {
+        concat_speech::translate::Provider::Gemini => t("settings.geminiKeyHint"),
+        concat_speech::translate::Provider::Groq => t("settings.groqKeyHint"),
+        concat_speech::translate::Provider::OpenAi => t("settings.openAiKeyHint"),
+        concat_speech::translate::Provider::Anthropic => t("settings.claudeKeyHint"),
+        concat_speech::translate::Provider::Custom => t("settings.customKeyHint"),
     }
 }
 

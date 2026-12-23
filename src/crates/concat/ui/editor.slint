@@ -511,6 +511,9 @@ export global Editor {
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
     callback captions-split-changed(index: int);
+    callback captions-speakers-toggled(on: bool);
+    callback captions-speaker-labels-toggled(on: bool);
+    callback captions-translate-toggled(on: bool);
     callback captions-begin();
     callback captions-cancel();
     callback captions-subtitles-in();
